@@ -224,6 +224,56 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
         await self.post("/admin/revoke", cookie=admin, id=sid)
         self.assertEqual((await request(self.app, "/r/main/display", cookie=tv))[1][b"location"], [b"/pair"])
 
+    async def test_admin_sources_section(self):
+        from ktv.providers import registry
+
+        saved = (registry._loaded, registry._catalog, list(registry._catalogs), list(registry._resolvers),
+                 dict(registry._resolver_owner), dict(registry._plugins), dict(registry._stats),
+                 dict(registry._settings))
+        try:
+            with patch.object(config, "DATA_DIR", Path(self.tmp.name)):
+                registry._loaded = True
+                registry._catalogs.clear(); registry._resolvers.clear(); registry._resolver_owner.clear()
+                registry._plugins.clear(); registry._stats.clear()
+                registry._settings.update(catalog=None, order=[], off=[])
+                registry._catalog = None
+                for plugin, kinds in (("ktv_a", ("cat", "ra")), ("ktv_b", ("cat", "rb"))):
+                    registry._loading = plugin
+                    registry.register_catalog(SimpleNamespace(name=plugin))
+                    registry.register_resolver(kinds[1], SimpleNamespace())
+                registry._loading = ""
+                registry.record("rb", "fail", "boom <b>")
+                admin = await self.admin()
+                _, _, body = await request(self.app, "/admin", cookie=admin)
+                text = body.decode()
+                self.assertIn("音源外掛", text)
+                self.assertIn("ktv_b 的曲庫", text)
+                self.assertIn("boom &lt;b&gt;", text)  # escaped
+                status, _, body = await self.post("/admin/sources/catalog", cookie=admin, owner="ktv_b")
+                self.assertIn("ktv_b".encode(), body)
+                self.assertEqual(registry.overview()["catalog"], "ktv_b")
+                await self.post("/admin/sources/catalog", cookie=admin, owner="-")
+                self.assertIsNone(registry._catalog)
+                _, _, body = await self.post("/admin/sources/catalog", cookie=admin, owner="nope")
+                self.assertIn("找不到".encode(), body)
+                status, headers, _ = await self.post("/admin/sources/resolver", cookie=admin, name="rb", action="up")
+                self.assertEqual(status, 303)
+                await self.post("/admin/sources/resolver", cookie=admin, name="ra", action="off")
+                self.assertEqual([n for n, _ in registry.resolvers()], ["rb"])
+                self.assertTrue((Path(self.tmp.name) / "plugin_settings.json").exists())
+                # guests cannot touch it
+                await self.post("/admin/party/start", cookie=admin)
+                guest_status = (await self.post("/admin/sources/resolver", name="ra", action="on"))[0]
+                self.assertNotEqual(guest_status, 303)
+                self.assertEqual([n for n, _ in registry.resolvers()], ["rb"])
+        finally:
+            (registry._loaded, registry._catalog, catalogs, resolvers, owners, plugins, stats, settings) = saved
+            registry._catalogs[:] = catalogs; registry._resolvers[:] = resolvers
+            registry._resolver_owner.clear(); registry._resolver_owner.update(owners)
+            registry._plugins.clear(); registry._plugins.update(plugins)
+            registry._stats.clear(); registry._stats.update(stats)
+            registry._settings.clear(); registry._settings.update(settings)
+
     async def test_scan_to_pair_start_page(self):
         # A fresh laptop opening the site lands on the start page.
         self.assertEqual((await request(self.app, "/"))[1][b"location"], [b"/pair"])

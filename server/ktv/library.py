@@ -42,7 +42,7 @@ from .models import Track
 from .pipeline import Pipeline
 from .providers import lyrics_net
 from .media import probe_duration
-from .providers import registry
+from .providers import router as audio_router
 from .providers.router import AudioRouter
 from .providers.youtube import YouTubeAudioProvider
 from .rooms import Rooms
@@ -68,6 +68,7 @@ class PickRequest(BaseModel):
     source_id: str
     duration_ms: int = 0
     alternates: list[str] = []
+    meta: dict[str, Any] = {}  # Track.meta of the search hit (platform ids for resolvers)
     # the admin chose this platform entry: no fallback to other platforms,
     # keyword hits or YouTube — fail instead
     strict: bool = False
@@ -316,6 +317,7 @@ class Library:
                 id=track_id, title=old.title, artist=old.artist,
                 duration_ms=req.pick.duration_ms, source=req.pick.source,
                 source_id=req.pick.source_id, alternates=req.pick.alternates,
+                meta=req.pick.meta,
             )
         else:
             fetch = old.model_copy(update={"duration_ms": 0})  # the old length may be the wrong one
@@ -333,11 +335,9 @@ class Library:
                         staged.update_manifest(track_id, audio_via="youtube", audio_source="youtube",
                                                audio_step="youtube", audio_platform="", audio_song_id="")
                     else:
-                        catalog = registry.catalog()
-                        if catalog is None:
+                        if not audio_router.has_plugin_audio(explicit=True):
                             raise RuntimeError("沒有安裝音源外掛，只能用 YouTube")
-                        await asyncio.to_thread(catalog.acquire, fetch,
-                                                staged.dir_for(track_id), only_own=True)
+                        await audio_router.acquire_own(staged, fetch)
                 else:
                     await AudioRouter(staged).acquire(fetch)
                 new = staged.source_path(track_id)

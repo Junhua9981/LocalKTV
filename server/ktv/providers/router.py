@@ -1,4 +1,10 @@
-"""Dual-source audio router: catalogue plug-in <-> YouTube (mutual fallback).
+"""Audio router: plug-ins (catalogue, then resolvers) <-> YouTube (mutual fallback).
+
+Plug-in side, in order: the catalogue's own `acquire` (if it has one), then
+every registered audio resolver (`registry.register_resolver`) that says it
+`supports` the track; the first audio that passes the checks in
+fetch_audio.save wins.  Each attempt is logged, so a plug-in author can see
+which step failed and why.
 
 Aggregation plan (Phase D):
 
@@ -25,7 +31,7 @@ from pathlib import Path
 from .. import config
 from ..models import Track
 from ..store import TrackCache
-from . import registry
+from . import fetch_audio, registry
 from .youtube import (
     ProviderError,
     YouTubeAudioProvider,
@@ -34,6 +40,22 @@ from .youtube import (
 )
 
 log = logging.getLogger(__name__)
+
+
+def has_plugin_audio(explicit: bool = False) -> bool:
+    """A plug-in can fetch audio: a catalogue with `acquire`, or a resolver.
+    `explicit` = the admin picked the entry, which KTV_AGG=0 does not stop."""
+    if not config.AGG_AUDIO and not explicit:
+        return False
+    catalog = registry.catalog()
+    return (catalog is not None and callable(getattr(catalog, "acquire", None))) or bool(
+        registry.resolvers()
+    )
+
+
+async def acquire_own(cache: TrackCache, track: Track) -> Path:
+    """Plug-ins only, this exact entry (曲庫管理「只用這個平台」)."""
+    return await AudioRouter(cache).acquire_own(track)
 
 
 class AudioRouter:
@@ -48,7 +70,7 @@ class AudioRouter:
             try:
                 return self._noted(await self.youtube.acquire(track), track)
             except Exception as yt_error:
-                if not config.AGG_AUDIO or registry.catalog() is None:
+                if not self.has_plugin_audio():
                     raise
                 return await self._aggregate(track, cause=yt_error)
         try:
@@ -56,20 +78,67 @@ class AudioRouter:
         except Exception as agg_error:
             return await self._youtube(track, cause=agg_error)
 
+    @staticmethod
+    def has_plugin_audio() -> bool:
+        return has_plugin_audio()
+
+    async def acquire_own(self, track: Track) -> Path:
+        """曲庫管理指定版本重抓：只用這個曲目本身（外掛），不退回 YouTube。"""
+        return await self._plugins(track, only_own=True)
+
     async def _aggregate(self, track: Track, cause: Exception | None = None) -> Path:
         try:
-            catalog = registry.catalog()
-            if catalog is None:
-                raise ProviderError("no catalogue plug-in installed")
-            return await asyncio.to_thread(
-                catalog.acquire, track, self.cache.dir_for(track.id)
-            )
+            return await self._plugins(track)
         except Exception as exc:
             if cause is None:
                 raise
             raise ProviderError(
                 f"aggregate failed ({exc}); youtube failed ({cause})"
             ) from exc
+
+    async def _plugins(self, track: Track, only_own: bool = False) -> Path:
+        """Catalogue acquire, then the resolver chain; the first audio wins."""
+        if not config.AGG_AUDIO and not only_own:
+            raise ProviderError("plug-in audio is off (KTV_AGG=0)")
+        errors: list[str] = []
+        directory = self.cache.dir_for(track.id)
+        catalog = registry.catalog()
+        acquire = getattr(catalog, "acquire", None) if catalog is not None else None
+        if callable(acquire):
+            try:
+                if only_own:
+                    return await asyncio.to_thread(acquire, track, directory, only_own=True)
+                return await asyncio.to_thread(acquire, track, directory)
+            except Exception as exc:
+                log.info("audio %s: catalogue failed: %s", track.id, exc)
+                errors.append(f"catalogue: {exc}")
+        for name, resolver in registry.resolvers():
+            try:
+                if not resolver.supports(track):
+                    continue
+                ref = await asyncio.wait_for(
+                    asyncio.to_thread(resolver.resolve, track, directory, config.AUDIO_QUALITY),
+                    timeout=config.ACQUIRE_TIMEOUT_S,
+                )
+                if ref is None:
+                    log.info("audio %s: %s found nothing", track.id, name)
+                    registry.record(name, "none")
+                    errors.append(f"{name}: not found")
+                    continue
+                path = await asyncio.to_thread(fetch_audio.save, ref, track, self.cache, name)
+                log.info("audio %s: via %s (%s)", track.id, name, ref.label or ref.platform or "-")
+                registry.record(name, "ok")
+                return path
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                message = str(exc) or type(exc).__name__
+                log.info("audio %s: %s failed: %s", track.id, name, message)
+                registry.record(name, "fail", message)
+                errors.append(f"{name}: {message}")
+        if not errors:
+            raise ProviderError("no plug-in can fetch this song")
+        raise ProviderError("; ".join(errors))
 
     def _noted(self, path: Path, track: Track) -> Path:
         """YouTube audio: no catalogue entry — the lyrics chain must search

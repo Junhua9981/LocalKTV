@@ -10,6 +10,7 @@ from __future__ import annotations
 import time
 import uuid
 from enum import Enum
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -56,6 +57,10 @@ class Track(BaseModel):
     # 專輯封面（平台圖片 CDN 的網址，搜尋時順便拿到）；遙控器經
     # /api/covers/src 讓伺服器代抓並快取，空字串 = 用首字方塊。
     cover: str = ""
+    # 平台資料：搜尋來源填、取檔解析器讀（例如 platform="kg"、song_id、hash、
+    # media_mid、album）。只放字串、數字這種 JSON 值；跟著佇列與曲庫保存。
+    # 欄位慣例見 server/plugins/README.md「Track.meta」。
+    meta: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
     def from_source(cls, source: str, source_id: str, **kwargs) -> "Track":

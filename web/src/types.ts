@@ -19,6 +19,8 @@ export interface Track {
   alternates?: string[];
   /** 專輯封面（平台圖片網址）；顯示時經 /api/covers/src 由伺服器代抓快取 */
   cover?: string;
+  /** 平台資料（搜尋來源填、取檔解析器讀），前端只負責原樣傳回 */
+  meta?: Record<string, unknown>;
 }
 
 export interface QueueItem {

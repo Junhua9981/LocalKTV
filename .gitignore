@@ -37,6 +37,10 @@ Thumbs.db
 deploy/*.env
 !deploy/*.env.example
 
-# 音源外掛（另行取得，放到這裡；本 repo 不收）
+# 音源外掛：只收內建的 ktv_charts / ktv_ytmusic，其他自己放的不進 git
 server/plugins/*
+!server/plugins/ktv_charts/
+!server/plugins/ktv_ytmusic/
+server/plugins-private/
 !server/plugins/README.md
+!server/plugins/AGENTS.md

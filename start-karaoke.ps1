@@ -5,6 +5,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $python = Join-Path $root ".venv\Scripts\python.exe"
 $requirements = Join-Path $root "server\requirements.txt"
+$stamp = Join-Path $root ".venv\.requirements-installed"
 $dist = Join-Path $root "web\dist\index.html"
 
 function Find-Python {
@@ -27,6 +28,14 @@ if (-not (Test-Path $python)) {
     & cmd /c "$base -m venv `"$root\.venv`""
     & $python -m pip install -q --upgrade pip
     & $python -m pip install -q -r $requirements
+    New-Item -ItemType File -Force $stamp | Out-Null
+}
+
+# requirements.txt changed since the last install (e.g. after git pull): install again
+if (-not (Test-Path $stamp) -or (Get-Item $requirements).LastWriteTime -gt (Get-Item $stamp).LastWriteTime) {
+    Write-Host "[LocalKTV] installing updated Python packages..."
+    & $python -m pip install -q -r $requirements
+    if ($LASTEXITCODE -eq 0) { New-Item -ItemType File -Force $stamp | Out-Null }
 }
 
 if (-not (Test-Path $dist)) {

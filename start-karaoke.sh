@@ -12,6 +12,7 @@ cd "$ROOT"
 
 VENV_PY="$ROOT/.venv/bin/python"
 REQUIREMENTS="$ROOT/server/requirements.txt"
+STAMP="$ROOT/.venv/.requirements-installed"
 DIST="$ROOT/web/dist/index.html"
 
 log()  { printf '[LocalKTV] %s\n' "$*"; }
@@ -40,6 +41,13 @@ if [[ ! -x "$VENV_PY" ]]; then
     fi
     "$VENV_PY" -m pip install -q --upgrade pip
     "$VENV_PY" -m pip install -q -r "$REQUIREMENTS"
+    touch "$STAMP"
+fi
+
+# requirements.txt changed since the last install (e.g. after git pull): install again
+if [[ ! -f "$STAMP" || "$REQUIREMENTS" -nt "$STAMP" ]]; then
+    log "installing updated Python packages..."
+    "$VENV_PY" -m pip install -q -r "$REQUIREMENTS" && touch "$STAMP"
 fi
 
 # --- web UI (built only when dist is missing) --------------------------------

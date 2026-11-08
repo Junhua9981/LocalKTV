@@ -108,6 +108,14 @@ MV_DOWNLOAD = os.environ.get("KTV_MV", "1") not in ("0", "false", "no")
 # plug-in's catalogue off (search and download then use YouTube only).  The
 # plug-in reads its own settings from the environment.
 AGG_AUDIO = os.environ.get("KTV_AGG", "1") not in ("0", "false", "no")
+# What plug-in audio resolvers are asked for: low | high | lossless.  The audio
+# is converted to WAV and AI-separated anyway, so lossless rarely helps.
+AUDIO_QUALITY = os.environ.get("KTV_AUDIO_QUALITY", "high")
+if AUDIO_QUALITY not in ("low", "high", "lossless"):
+    AUDIO_QUALITY = "high"
+# Plug-in audio may differ from the searched song's length by this much
+# before it is taken for another version (live, remix, cut).
+AUDIO_DURATION_TOLERANCE_MS = 15_000
 
 # How often the display is expected to report its playback clock (ms).
 DISPLAY_REPORT_INTERVAL_MS = 1000

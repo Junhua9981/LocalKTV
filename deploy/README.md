@@ -64,7 +64,7 @@ scp temp/localktv-source.tar.gz ubuntu@YOUR_PUBLIC_IP:/home/ubuntu/
 
 如 SSH 私鑰不在預設位置，為 scp 加 `-i C:\路徑\你的私鑰`。
 此封裝包含已建好的 `web/dist`，VPS **不需要 Node.js**。
-音源外掛 `server/plugins/ktv_sources/` 若有放在本機，也會一起打包（`--exclude=.git` 會略過它自己的 git 資料夾）；沒有的話 VPS 上只會有 YouTube。
+音源外掛（`server/plugins/` 或 `server/plugins-private/` 底下的套件）若有放在本機，也會一起打包（`--exclude=.git` 會略過它自己的 git 資料夾）；沒有的話 VPS 上只會有 YouTube。
 不包含歌曲快取、供應商 cookies 或本機密鑰；現有歌詞／歌曲要另行搬入 `/var/lib/localktv`，
 SQLite 資料庫請在本機服務停止後連同必要資料搬移，避免複製一半的資料。
 

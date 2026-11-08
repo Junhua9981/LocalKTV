@@ -41,6 +41,7 @@ from starlette.requests import HTTPConnection, Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from . import config
+from .providers import registry
 from .rooms import DEFAULT as DEFAULT_ROOM
 from .rooms import Rooms, room_path, split_room_path
 
@@ -405,7 +406,7 @@ p,small{color:#bbb}a{color:#aabfff}table{width:100%;border-collapse:collapse;fon
 td,th{padding:6px 4px;border-bottom:1px solid #2a3050;text-align:left}td form{margin:0}td button{padding:6px 10px;margin:0;width:auto}
 .code{font:700 min(18vw,140px)/1.1 ui-monospace,monospace;letter-spacing:.08em;text-align:center;margin:24px 0}
 .qr{background:#fff;border-radius:12px;padding:8px;width:min(260px,70vw);margin:16px auto}.qr svg{display:block;width:100%;height:auto}
-.row{display:flex;gap:8px}.row>*{flex:1}details{margin:8px 0}summary{cursor:pointer;color:#aabfff}h2 small code{font-size:14px}section{margin:28px 0}code{word-break:break-all;color:#cfe}
+.row{display:flex;gap:8px}.row>*{flex:1}details{margin:8px 0}summary{cursor:pointer;color:#aabfff}h2 small code{font-size:14px}section{margin:28px 0}code{word-break:break-all;color:#cfe}button:disabled{opacity:.35}
 """
 
 
@@ -445,6 +446,55 @@ def ago(stamp: float) -> str:
     if minutes < 2880:
         return f"{minutes // 60} 小時前"
     return f"{minutes // 1440} 天前"
+
+
+KIND_NAMES = {"catalog": "曲庫", "charts": "熱門榜", "covers": "封面"}
+
+
+def sources_section() -> str:
+    """The 音源外掛 part of /admin: which catalogue, resolver order, recent results."""
+    info = registry.overview()
+    if not info["plugins"]:
+        return ("<section><h2>音源外掛</h2><p><small>沒有載入任何外掛：搜尋和音訊都走 YouTube。"
+                "要載入哪些外掛由 <code>KTV_PLUGINS</code> 決定。</small></p></section>")
+    items = []
+    for plugin in info["plugins"]:
+        kinds = [("解析器 " + kind.split(":", 1)[1]) if kind.startswith("resolver:") else KIND_NAMES.get(kind, kind)
+                 for kind in plugin["provides"]]
+        items.append(f"<li><b>{html.escape(plugin['name'])}</b>：{html.escape('、'.join(kinds) or '（沒有註冊任何東西）')}</li>")
+    choices = [(o, f"{o} 的曲庫") for o in info["catalogs"]] + [(registry.NO_CATALOG, "不用（YouTube 搜尋）")]
+    radios = "".join(
+        f'<label style="display:block;margin:6px 0"><input type="radio" name="owner" value="{html.escape(o)}" '
+        f'style="width:auto;margin:0 8px 0 0"{" checked" if o == info["catalog"] else ""}>{html.escape(label)}</label>'
+        for o, label in choices)
+    url = config.url("/admin/sources/resolver")
+
+    def button(name: str, action: str, label: str, disabled: bool = False) -> str:
+        off = " disabled" if disabled else ""
+        return (f'<form method="post" action="{url}" style="display:inline"><input type="hidden" name="name" value="{html.escape(name)}">'
+                f'<input type="hidden" name="action" value="{action}"><button class="ghost"{off}>{label}</button></form>')
+
+    rows = []
+    last = len(info["resolvers"]) - 1
+    for i, r in enumerate(info["resolvers"]):
+        state = "" if r["enabled"] else '<br><b style="color:#ff9a9a">已停用</b>'
+        notes = f'<br><small>最後成功：{ago(r["last_ok_at"])}</small>' if r["last_ok_at"] else ""
+        if r["last_error"]:
+            notes += f'<br><small>最後錯誤（{ago(r["last_error_at"])}）：{html.escape(r["last_error"][:200])}</small>'
+        toggle = button(r["name"], "off", "停用") if r["enabled"] else button(r["name"], "on", "啟用")
+        rows.append(
+            f'<tr><td>{i + 1}</td><td><b>{html.escape(r["name"])}</b><br><small>{html.escape(r["plugin"])}</small>{state}</td>'
+            f'<td>成功 {r["ok"]}，找不到 {r["none"]}，失敗 {r["fail"]}{notes}</td>'
+            f'<td>{button(r["name"], "up", "↑", i == 0)}{button(r["name"], "down", "↓", i == last)}{toggle}</td></tr>')
+    if rows:
+        resolvers = (f'<table><tr><th>#</th><th>解析器</th><th>這次開機以來</th><th></th></tr>{"".join(rows)}</table>'
+                     "<p><small>點歌時由上往下試，第一個拿到音訊的就用；都沒有才用 YouTube。統計在服務重開後歸零。</small></p>")
+    else:
+        resolvers = "<p><small>沒有外掛提供解析器。</small></p>"
+    return (f'<section><h2>音源外掛</h2><ul>{"".join(items)}</ul>'
+            f'<h3>曲庫（點歌頁的搜尋）</h3><form method="post" action="{config.url("/admin/sources/catalog")}">{radios}'
+            f'<button class="ghost">套用</button></form><h3>音訊解析順序</h3>{resolvers}'
+            "<p><small>設定存在資料夾裡，重開後還在；要載入哪些外掛仍由 <code>KTV_PLUGINS</code> 決定。</small></p></section>")
 
 
 class AuthMiddleware:
@@ -655,6 +705,7 @@ class AuthMiddleware:
 <section><h2>配對電視</h2><p>在電視上開 <code>{html.escape(self.auth.origin + config.url("/pair"))}</code>，輸入畫面上的 6 位數配對碼並選擇房間。</p>
 <form method="post" action="{config.url('/admin/pair')}"><div class="row"><input name="code" inputmode="numeric" pattern="[0-9]{{6}}" maxlength="6" placeholder="配對碼" required>
 <input name="label" maxlength="40" placeholder="名稱（例：客廳電視）"></div><div class="row"><select name="room">{self.room_options(DEFAULT_ROOM)}</select><button>配對</button></div></form></section>
+{sources_section()}
 <section><h2>已登入的裝置</h2><table><tr><th>身分</th><th>裝置</th><th>房間</th><th>最後使用</th><th></th></tr>{rows_html}</table></section>
 <section><details><summary>更改管理員密碼</summary><form method="post" action="{config.url('/admin/password')}">
 <input name="old" type="password" required maxlength="512" autocomplete="current-password" placeholder="目前的密碼">
@@ -988,6 +1039,24 @@ if(r.ready||r.expired)location.reload()}}catch(e){{}}}},2000)'''
                 self.store.revoke_role("display", room)
                 await self.rooms.delete(room)
                 message = f"已刪除「{name}」。"
+        elif path == "/admin/sources/catalog":
+            owner = values.get("owner", "")
+            if not registry.set_catalog(owner):
+                message = "找不到這個曲庫。"
+            elif owner == registry.NO_CATALOG:
+                message = "點歌搜尋已改回 YouTube。"
+            else:
+                message = f"點歌搜尋已改用「{owner}」的曲庫。"
+        elif path == "/admin/sources/resolver":
+            name, action = values.get("name", ""), values.get("action", "")
+            if action in ("up", "down"):
+                ok = registry.move_resolver(name, -1 if action == "up" else 1)
+            elif action in ("on", "off"):
+                ok = registry.set_resolver_enabled(name, action == "on")
+            else:
+                ok = False
+            if not ok:
+                message = "找不到這個解析器。"
         else:
             return JSONResponse({"detail": "not found"}, status_code=404)
         if message:

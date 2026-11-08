@@ -8,3 +8,5 @@ pycryptodome>=3.20  # tests only: cross-validate ktv.qrc_des (BSD licence)
 # 字典裝好約 190MB，執行時 mmap 載入、常駐約 100MB。
 sudachipy>=0.6
 sudachidict_core>=20240109
+# 內建外掛 server/plugins/ktv_ytmusic 的 YouTube Music 搜尋（MIT）。沒裝時該外掛自動略過。
+ytmusicapi>=1.8

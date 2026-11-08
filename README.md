@@ -5,7 +5,7 @@
 
 https://github.com/user-attachments/assets/124e3bd4-92db-4489-bb61-aba8cf4bda0f
 
-<sub>配樂："Let's Go Fishin'" by Karissa Hobbs（Free Music Archive），[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。熱門榜需要音源外掛。</sub>
+<sub>配樂："Let's Go Fishin'" by Karissa Hobbs（Free Music Archive），[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。</sub>
 
 ## 為什麼用 LocalKTV
 
@@ -18,7 +18,8 @@ https://github.com/user-attachments/assets/124e3bd4-92db-4489-bb61-aba8cf4bda0f
 - **手機當麥克風**（原型）：WebRTC 直連電視，不經過伺服器。
 - **多間包廂**：一台伺服器同時開好幾間房，各自有點歌清單和電視；歌曲快取共用，同一首歌只下載一次。
 - **可以放上雲端給朋友用**：附 Ubuntu VPS 的 HTTPS 部署範本與登入保護（管理員密碼、電視配對、客人限時邀請 QR）；1 GB 記憶體的小主機也跑得動。
-- **音源可以擴充**：內建 YouTube，也可以自己寫外掛接其他曲庫、熱門榜與封面（見 [server/plugins/README.md](server/plugins/README.md)）。
+- **開箱就有熱門榜和 YouTube Music**：內建好樂迪／錢櫃／銀櫃／賓士的點播與新歌排行，點歌搜尋走 YouTube Music（錄音室版音訊），一條指令就能開起來用。
+- **音源可以擴充**：內建 YouTube 與 YouTube Music，也可以自己寫外掛接其他曲庫、取檔來源、熱門榜與封面（見 [server/plugins/README.md](server/plugins/README.md)；可以直接把 [server/plugins/AGENTS.md](server/plugins/AGENTS.md) 交給你的 AI 工具照著做，用 `server/plugin_check.py` 檢查）。
 
 ## 運作方式
 
@@ -52,6 +53,18 @@ VPS 設 `KTV_AUTH_REQUIRED=1` 與 `KTV_PUBLIC_URL` 啟用；未配置登入的�
 
 ## 啟動
 
+### 給 AI 一句話開起來
+
+跟 Claude Code、Codex、OpenCode、Antigravity 等 AI 程式工具說：
+
+```text
+幫我開啟 https://github.com/Junhua9981/LocalKTV 的服務
+```
+
+它會照 [`AGENTS.md`](AGENTS.md) clone、補裝 Python／Node.js／ffmpeg、啟動，最後告訴你電視和手機要開的網址。
+
+### 自己開
+
 ```powershell
 .\start-karaoke.ps1        # 或直接雙擊 start-karaoke.bat
 ```
@@ -63,6 +76,9 @@ Linux：
 ```
 
 第一次執行會自動：建立 `.venv`、安裝 Python 相關套件、`npm install` + `npm run build` 建置 UI。
+之後 `git pull` 若 `server/requirements.txt` 有變，下次啟動會自動補裝套件。
+內建外掛（熱門榜 `ktv_charts`、YouTube Music `ktv_ytmusic`）不用另外設定，開起來就有；
+需要的是 Python 3.10+、Node.js（建置 UI）和 ffmpeg。
 `start-karaoke.sh` 另外會檢查 ffmpeg 是否可用品（缺了會警告），無圖形介面的主機上
 自動補 `--no-browser`（有 DISPLAY/WAYLAND_DISPLAY 則照舊自動開瀏覽器）。
 啟動後終端機會顯示：
@@ -115,6 +131,10 @@ cd web; npm run typecheck; npm run build
 # 音源外掛註冊：有外掛走外掛、沒外掛只剩 YouTube（曲庫改搜 YouTube、主要音源只剩自動、沒熱門榜、封面只問 iTunes）
 .\.venv\Scripts\python.exe server\registry_test.py
 
+# 內建外掛：熱門榜解析／快取、YouTube Music 曲庫與解析器（離線）
+.\.venv\Scripts\python.exe server\plugins\ktv_charts\tests\charts_test.py
+.\.venv\Scripts\python.exe server\plugins\ktv_ytmusic\tests\ytm_test.py
+
 # 5 台手機 + Host 同時連線點歌
 .\.venv\Scripts\python.exe server\ws_smoke.py 5
 
@@ -147,7 +167,7 @@ LocalKTV/
 │   ├── smoke_test.py     pipeline 驗收
 │   ├── lyrics_test.py    歌詞解析 / 歌詞供應商
 │   ├── registry_test.py  音源外掛註冊 / 沒外掛時的 YouTube-only 模式
-│   ├── plugins/          音源外掛 `ktv_sources`（不在這個 repo）：曲庫搜尋與取檔、熱門榜、平台封面
+│   ├── plugins/          音源外掛：內建 ktv_charts（熱門榜）、ktv_ytmusic（YouTube Music）；也可自己加
 │   └── ws_smoke.py       5 client 並發驗收
 ├── web/              Vue 3 + Vite + TS（display / host / remote）
 ├── models/           AI 模型權重
@@ -164,11 +184,11 @@ LocalKTV/
    - `main`（曲庫）＝**本地快取優先**（SQLite `tracks` 索引，`textnorm.fold` 精確比對：標題 / 標題＋歌手 /
      只輸入歌手→列該歌手全部，Live 版 fold 不同自然分開，只列已下載者）＋**音源外掛**的曲庫搜尋
      （`server/plugins/`，見 [server/plugins/README.md](server/plugins/README.md)；`KTV_AGG=0` 關閉）。
-     **沒裝外掛時改問 YouTube**（下載原曲音訊，照常找歌詞、做 AI 分離）。同 `fold(title, artist)` 跨源去重、快取勝。
+     預設是內建的 `ktv_ytmusic`（YouTube Music「歌曲」搜尋）。**沒有任何曲庫外掛時改問 YouTube**（下載原曲音訊，照常找歌詞、做 AI 分離）。同 `fold(title, artist)` 跨源去重、快取勝。
    - `youtube`＝YouTube 專搜，查詢**自動附加 `KTV` 關鍵字**；結果帶 `video_only` —
      直接播放下載的影片，**歌詞不爬也不顯示**。
    - 簡繁：送出的查詢轉简体、外部結果轉台灣用字繁體（`textnorm.py`：出站 `tw2s`、入站 `s2tw`，都用內附的 OpenCC 字典，逐字時間標記不影響詞組判斷），畫面與本地庫一律繁體。不想被轉的專有名詞（如 周杰倫）寫進 `server/ktv/zh_keep.txt`；改完後 `server/retrad.py --write` 可重轉已快取的歌名與歌詞。
-2. 取檔：外掛的曲目由外掛下載；YouTube 曲目走 yt-dlp，失敗時才請外掛找同一首歌。
+2. 取檔：外掛的曲目依序試「曲庫外掛自己的取檔 → 各外掛註冊的取檔解析器 → YouTube」；解析器只要給出音訊網址或檔案，下載、轉檔、時長檢查由伺服器做。YouTube 曲目走 yt-dlp，失敗時才請外掛找同一首歌。
    `/host`「主要音源」列出外掛提供的來源（沒外掛時只有「自動」），只影響下一次取檔。
    全部共用同一 `data/tracks/<track-key>/` 目錄（歌詞／MV／cache hit 不變）。
 3. 下載後 ffprobe 時長校驗（±15s）才轉 `source.wav`；搜尋結果不帶時長的，READY 前用 ffprobe 回填 `duration_ms`。
@@ -176,7 +196,7 @@ LocalKTV/
 
 ## 榜單
 
-`/remote` 點歌頁的「熱門榜」由音源外掛提供（`registry.register_charts`）；沒裝外掛就沒有熱門榜。
+`/remote` 點歌頁的「熱門榜」由外掛提供（`registry.register_charts`），內建的 [`ktv_charts`](server/plugins/ktv_charts/README.md) 抓好樂迪、錢櫃、銀櫃、賓士的公開排行（每份快取 7 天，`KTV_CHARTS=0` 關閉）。
 榜單只列歌名／歌手，點歌仍走 `GET /api/search`。
 
 ## 音訊模式（Display 端 WebAudio 即時運算）
@@ -269,5 +289,5 @@ Multi-room、User accounts、Cloud sync、Redis、PostgreSQL、Native app、Temp
 
 - 本專案程式碼以 [Apache License 2.0](LICENSE) 授權（另見 [`NOTICE`](NOTICE)）。內附的第三方素材（OpenCC 字典、Noto Sans TC/JP 與 Chakra Petch 字型等）維持各自的原授權，清單見 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 - **除了宣傳片的配樂以外，本專案不附帶任何音樂、歌詞、MV 或封面。** 歌曲與歌詞都是執行時從使用者自行設定的來源取得，使用者須自行確認有權使用這些內容；授權只涵蓋本專案的程式碼，不涵蓋任何歌曲的版權。
-- 宣傳片配樂："Let's Go Fishin'" by Karissa Hobbs，取自 Free Music Archive，以 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 授權。畫面是 LocalKTV 的實際錄影；其中的熱門榜要裝音源外掛才有。
-- 音源外掛（`server/plugins/`）不屬於本 repo，也不以本授權發布。
+- 宣傳片配樂："Let's Go Fishin'" by Karissa Hobbs，取自 Free Music Archive，以 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) 授權。畫面是 LocalKTV 的實際錄影。
+- 內建外掛 `server/plugins/ktv_charts/`、`server/plugins/ktv_ytmusic/` 屬於本 repo，同樣以 Apache 2.0 授權。其他自行放入 `server/plugins/` 的外掛不屬於本 repo。

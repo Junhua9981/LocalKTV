@@ -49,13 +49,20 @@ class FakeCatalog:
         return False
 
 
+_saved_resolvers: list = []
+
+
 def install(catalog: FakeCatalog) -> registry.Catalog | None:
-    """Register `catalog`; returns the one it replaced (for `restore`)."""
+    """Register `catalog` and hide the installed plug-ins' resolvers (they
+    would reach the network); returns the catalogue it replaced (for `restore`)."""
     registry.load()
     before = registry.catalog()
-    registry.register_catalog(catalog)
+    registry._catalog = catalog
+    _saved_resolvers[:] = registry._resolvers
+    registry._resolvers.clear()
     return before
 
 
 def restore(before: registry.Catalog | None) -> None:
     registry._catalog = before
+    registry._resolvers[:] = _saved_resolvers

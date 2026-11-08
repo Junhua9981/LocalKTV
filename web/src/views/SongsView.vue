@@ -336,8 +336,8 @@ async function replaceAudio(song: Song, hit: Track | null, sourceId = "") {
   await api("POST", songPath(song, "/audio"), {
     pick: hit
       ? sourceId
-        ? { source: hit.source, source_id: sourceId, duration_ms: hit.duration_ms, alternates: [], strict: true }
-        : { source: hit.source, source_id: hit.source_id, duration_ms: hit.duration_ms, alternates: hit.alternates ?? [] }
+        ? { source: hit.source, source_id: sourceId, duration_ms: hit.duration_ms, alternates: [], meta: sourceId === hit.source_id ? (hit.meta ?? {}) : {}, strict: true }
+        : { source: hit.source, source_id: hit.source_id, duration_ms: hit.duration_ms, alternates: hit.alternates ?? [], meta: hit.meta ?? {} }
       : null,
     refetch_lyrics: refetchWithAudio.value,
   });

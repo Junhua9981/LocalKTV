@@ -22,8 +22,19 @@ from . import config
 from .models import Track
 
 
+def _meta_from_row(row: sqlite3.Row) -> dict:
+    if "meta" not in row.keys() or not row["meta"]:
+        return {}
+    try:
+        meta = json.loads(row["meta"])
+    except ValueError:
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
 def _track_from_row(row: sqlite3.Row) -> Track:
     return Track(
+        meta=_meta_from_row(row),
         cover=row["cover"] if "cover" in row.keys() else "",
         id=row["id"],
         title=row["title"],
@@ -127,6 +138,8 @@ class Store:
             columns = {r[1] for r in self._conn.execute("PRAGMA table_info(tracks)")}
             if "cover" not in columns:  # 2026-10-28：封面網址（Track.cover）
                 self._conn.execute("ALTER TABLE tracks ADD COLUMN cover TEXT NOT NULL DEFAULT ''")
+            if "meta" not in columns:  # 2026-11-07：平台資料（Track.meta，JSON）
+                self._conn.execute("ALTER TABLE tracks ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'")
 
     # -- tracks ---------------------------------------------------------
     def upsert_track(self, track: Track) -> None:
@@ -134,13 +147,14 @@ class Store:
             self._conn.execute(
                 """
                 INSERT INTO tracks (id, title, artist, duration_ms, source, source_id,
-                                    lyrics_offset_ms, cover, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%s','now'))
+                                    lyrics_offset_ms, cover, meta, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s','now'))
                 ON CONFLICT(id) DO UPDATE SET
                     title = excluded.title,
                     artist = excluded.artist,
                     duration_ms = MAX(excluded.duration_ms, tracks.duration_ms),
-                    cover = CASE WHEN excluded.cover != '' THEN excluded.cover ELSE tracks.cover END
+                    cover = CASE WHEN excluded.cover != '' THEN excluded.cover ELSE tracks.cover END,
+                    meta = CASE WHEN excluded.meta != '{}' THEN excluded.meta ELSE tracks.meta END
                 """,
                 (
                     track.id,
@@ -151,6 +165,7 @@ class Store:
                     track.source_id,
                     track.lyrics_offset_ms,
                     track.cover,
+                    json.dumps(track.meta, ensure_ascii=False, sort_keys=True) if track.meta else "{}",
                 ),
             )
 

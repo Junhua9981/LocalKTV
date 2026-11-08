@@ -417,9 +417,11 @@ Live 版標題 fold 不同自然分開；只列 audio 已落地者）再查**音
 同 `fold(title, artist)` 去重、快取勝；`youtube` 為 YouTube 專搜（查詢自動附加 `KTV` 關鍵字），
 結果帶 `video_only` — 直接播放下載的影片，歌詞不爬不顯。出站查詢轉**简体**、
 入站結果轉**繁體（台灣用字）**（`textnorm.py`，內附 OpenCC `tw2s`／`s2tw` 字典；`zh_keep.txt` 列的名詞保持原樣）。
-音源外掛（`server/plugins/ktv_sources/`，不在本 repo）透過 `providers/registry.py` 註冊曲庫
-（搜尋＋取檔＋可選的來源清單）、熱門榜與平台封面；外掛自己負責節流與呼叫預算。
-取檔：外掛曲目交給外掛；下載成功＋時長驗證通過才算數，失敗由 `AudioRouter`（`router.py`）
+音源外掛（`server/plugins/<套件>/`，可多個，`ktv_sources` 先載；不在本 repo）透過 `providers/registry.py` 註冊曲庫
+（搜尋＋可選的取檔＋可選的來源清單）、取檔解析器（`register_resolver`，依序嘗試，回傳 `AudioRef` 網址或檔案，
+由 `fetch_audio.py` 統一下載、轉檔、驗時長、寫 manifest）、熱門榜與平台封面；外掛自己負責節流與呼叫預算。
+曲目可帶 `Track.meta`（平台資料，存在 tracks.meta）給解析器用。
+取檔：外掛曲目先交給曲庫的 acquire，再走解析器鏈；下載成功＋時長驗證通過才算數，失敗由 `AudioRouter`（`router.py`）
 fallback 到 YouTube（YouTube 軌跡先 yt-dlp、失敗才請外掛找同一首歌）— 共用同一 track cache 目錄。
 host 可在 `/host`「主要音源」從外掛提供的來源中釘選（WS `audio.source`，host 專用；
 釘選僅把該源排最前、其餘仍是備用；只影響下一次取檔，重啟回 `auto`；沒外掛時只有 `auto`）。

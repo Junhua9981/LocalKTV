@@ -27,6 +27,7 @@ dependency, under its own licence.
 | qrcode | BSD | |
 | yt-dlp | Unlicense | |
 | aiofiles | Apache-2.0 | |
+| ytmusicapi | MIT | built-in plug-in `server/plugins/ktv_ytmusic` |
 | sudachipy | Apache-2.0 | |
 | sudachidict_core | Apache-2.0 | |
 | pycryptodome | BSD / Public Domain | tests only |
